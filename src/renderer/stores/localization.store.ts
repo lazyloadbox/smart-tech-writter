@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { LocalizeLanguage } from '../../shared/types/document.types';
+import type { LocalizeExportResult } from '../../shared/types/ipc.types';
 import type {
   LocalizationFileResult,
   LocalizationStage,
@@ -22,6 +23,7 @@ export interface LocalizeLogEntry {
 }
 
 interface LocalizationStore {
+  runId: string | null;
   files: string[];
   targetLanguage: LocalizeLanguage;
   status: LocalizationStatus;
@@ -32,7 +34,7 @@ interface LocalizationStore {
   results: LocalizationFileResult[];
   streamChunks: LocalizeStreamChunk[];
   logs: LocalizeLogEntry[];
-  exportResult: { destDir: string; count: number } | null;
+  exportResult: LocalizeExportResult | null;
   setFiles: (files: string[]) => void;
   setTargetLanguage: (lang: LocalizeLanguage) => void;
   setStatus: (status: LocalizationStatus) => void;
@@ -41,11 +43,12 @@ interface LocalizationStore {
   setResults: (results: LocalizationFileResult[]) => void;
   appendStreamChunk: (chunk: LocalizeStreamChunk) => void;
   appendLog: (entry: Omit<LocalizeLogEntry, 'id' | 'timestamp'>) => void;
-  setExportResult: (result: { destDir: string; count: number } | null) => void;
+  setExportResult: (result: LocalizeExportResult | null) => void;
   reset: () => void;
 }
 
 const initialState = {
+  runId: null as string | null,
   files: [] as string[],
   targetLanguage: 'zh-CN' as LocalizeLanguage,
   status: 'idle' as LocalizationStatus,
@@ -54,7 +57,7 @@ const initialState = {
   results: [] as LocalizationFileResult[],
   streamChunks: [] as LocalizeStreamChunk[],
   logs: [] as LocalizeLogEntry[],
-  exportResult: null as { destDir: string; count: number } | null,
+  exportResult: null as LocalizeExportResult | null,
 };
 
 export const useLocalizationStore = create<LocalizationStore>((set) => ({

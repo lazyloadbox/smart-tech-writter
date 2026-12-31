@@ -53,6 +53,12 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({ onNavigate }) => {
   const [runs, setRuns] = useState<LocalizeRun[]>([]);
   const [loading, setLoading] = useState(true);
   const [openingId, setOpeningId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const reportError = (err: unknown) => {
+    console.error('[Overview] Action failed', err);
+    setError(formatUi(ui.overview.actionFailed, { error: err instanceof Error ? err.message : String(err) }));
+  };
 
   const loadAll = async () => {
     try {
@@ -73,21 +79,23 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({ onNavigate }) => {
     void loadAll();
   }, []);
 
-  const handleDeleteProject = async (id: string) => {
+  const handleDeleteProject = async (id: string, name: string) => {
+    if (!window.confirm(formatUi(ui.overview.confirmDeleteProject, { name }))) return;
     try {
       await window.electronAPI.projects.delete(id);
       setProjects((prev) => prev.filter((p) => p.id !== id));
     } catch (err) {
-      console.error('[Overview] Failed to delete project', err);
+      reportError(err);
     }
   };
 
   const handleDeleteRun = async (id: string) => {
+    if (!window.confirm(ui.overview.confirmDeleteRun)) return;
     try {
       await window.electronAPI.localization.deleteRun(id);
       setRuns((prev) => prev.filter((r) => r.id !== id));
     } catch (err) {
-      console.error('[Overview] Failed to delete run', err);
+      reportError(err);
     }
   };
 
@@ -96,7 +104,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({ onNavigate }) => {
     try {
       const state = await window.electronAPI.projects.getState(id);
       if (!state) {
-        console.error('[Overview] Project state not found', { id });
+        setError(ui.overview.recordNotFound);
         return;
       }
       // Restore the full workflow state into the store, then jump to the
@@ -109,7 +117,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({ onNavigate }) => {
       });
       onNavigate('doc-generator');
     } catch (err) {
-      console.error('[Overview] Failed to open project', err);
+      reportError(err);
     } finally {
       setOpeningId(null);
     }
@@ -123,10 +131,11 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({ onNavigate }) => {
       // renders the correct stage.
       const run = await window.electronAPI.localization.loadRun(id);
       if (!run) {
-        console.error('[Overview] Run not found', { id });
+        setError(ui.overview.recordNotFound);
         return;
       }
       useLocalizationStore.setState({
+        runId: run.id,
         files: run.results.map((r) => r.sourcePath),
         targetLanguage: run.targetLanguage,
         status: run.status,
@@ -139,7 +148,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({ onNavigate }) => {
       });
       onNavigate('localization');
     } catch (err) {
-      console.error('[Overview] Failed to open run', err);
+      reportError(err);
     } finally {
       setOpeningId(null);
     }
@@ -155,6 +164,12 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({ onNavigate }) => {
           <h1 className="text-2xl font-bold text-gray-100">{ui.overview.title}</h1>
           <p className="text-sm text-gray-400 mt-1">{ui.overview.subtitle}</p>
         </div>
+
+        {error && (
+          <div role="alert" className="mb-6 px-4 py-2 bg-red-900/30 border border-red-700 rounded text-sm text-red-300">
+            ⚠ {error}
+          </div>
+        )}
 
         {/* Feature cards */}
         <section className="mb-10">
@@ -213,7 +228,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({ onNavigate }) => {
                       {openingId === p.id ? ui.overview.opening : p.status === 'COMPLETED' ? ui.overview.open : ui.overview.continue}
                     </button>
                     <button
-                      onClick={() => handleDeleteProject(p.id)}
+                      onClick={() => handleDeleteProject(p.id, p.name)}
                       className="shrink-0 px-2 py-1 text-xs text-gray-500 hover:text-red-400 hover:bg-red-500/10 rounded transition-colors"
                       title={ui.overview.deleteProject}
                     >

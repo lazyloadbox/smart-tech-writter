@@ -13,7 +13,7 @@ export function useWorkflow() {
   useEffect(() => {
     console.info('[WF][Renderer][Hook] Subscribing to progress events', { projectId: store.projectId || '(none)' });
     unsubscribeRef.current = workflowApi.onProgress((event) => {
-      if (event.projectId === store.projectId || !store.projectId) {
+      if (event.projectId === store.projectId) {
         console.info('[WF][Renderer][Hook] Applying progress event', {
           projectId: event.projectId,
           stage: event.stage,
@@ -27,13 +27,8 @@ export function useWorkflow() {
           store.appendLogs(event.logEntries as WorkflowLogEntry[]);
         }
 
-        // Track latest progress message for UI display (e.g. current file being processed)
-        if (event.message) {
-          store.setProgressMessage(event.message);
-        }
-
         // Clear stream chunks when stage changes
-        const prevStage = store.currentStage;
+        const prevStage = useWorkflowStore.getState().currentStage;
         const stageChanged = event.stage !== prevStage;
         store.setState({
           currentStage: event.stage as DocGenState['currentStage'],
@@ -43,12 +38,14 @@ export function useWorkflow() {
           store.clearStreamChunks();
           store.setProgressMessage('');
         }
+        if (event.message) {
+          store.setProgressMessage(event.message);
+        }
 
-        // Fetch full state on stage transitions only (not on every progress event)
-        // to avoid race conditions that could overwrite accumulated logs.
-        if (stageChanged && store.projectId) {
+        // Logs are kept from the store below, so refetching cannot overwrite them.
+        if (store.projectId) {
           workflowApi.getStatus(store.projectId).then((fullState: DocGenState | null) => {
-            if (fullState) {
+            if (fullState && useWorkflowStore.getState().projectId === fullState.projectId) {
               // Merge: keep existing logs and stream chunks, update everything else
               const currentLogs = useWorkflowStore.getState().workflowLogs;
               store.setState({
@@ -68,7 +65,7 @@ export function useWorkflow() {
 
     // Subscribe to AI stream events
     unsubscribeStreamRef.current = workflowApi.onStream((event) => {
-      if (event.projectId === store.projectId || !store.projectId) {
+      if (event.projectId === store.projectId) {
         store.appendStreamChunk(event.stage as StageName, event.chunk);
       }
     });

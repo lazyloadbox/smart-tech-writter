@@ -3,6 +3,7 @@ import type {
   LocalizeProgressEvent,
   LocalizeStreamEvent,
   LocalizeStatusResult,
+  LocalizeExportResult,
   LocalizeContinuePayload,
   LocalizeHumanLocalizeSubmitPayload,
   LocalizeHumanConfirmSubmitPayload,
@@ -28,7 +29,7 @@ export const localizationApi = {
   getStatus: async (): Promise<LocalizeStatusResult> => {
     return getElectronApi().localization.getStatus();
   },
-  exportTo: async (): Promise<{ destDir: string; count: number } | null> => {
+  exportTo: async (): Promise<LocalizeExportResult | null> => {
     const result = await getElectronApi().localization.exportTo();
     console.info('[Localize][API] exportTo', result);
     return result;

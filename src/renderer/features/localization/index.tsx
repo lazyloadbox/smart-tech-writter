@@ -1,13 +1,12 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useLocalization, STAGE_LABELS } from './hooks/useLocalization';
 import { ReviewPanel } from '../doc-generator/components/ReviewPanel';
-import { XmlHighlight } from '../doc-generator/components/xml/XmlHighlight';
 import { StepNavigation, type StepNavItem } from '../../components/StepNavigation';
 import { LocalizePreviewModal } from './components/LocalizePreviewModal';
 import { SplitExportModal } from '../doc-generator/components/SplitExportModal';
 import { useMappingStore } from '../../stores/mapping.store';
 import type { LocalizeLanguage } from '../../../shared/types/document.types';
-import type { LocalizationStage, LocalizationFileResult } from '../../../shared/types/localization.types';
+import type { LocalizationStage } from '../../../shared/types/localization.types';
 import type { SplitPreviewResult } from '../../../shared/types/ipc.types';
 import { en as ui, formatUi, languageLabel, pluralUnit } from '../../../shared/i18n';
 
@@ -32,6 +31,7 @@ const RUNNING_MESSAGES: Record<LocalizationStage, string> = ui.localization.runn
 
 export const LocalizationTab: React.FC = () => {
   const {
+    runId,
     files,
     targetLanguage,
     status,
@@ -46,6 +46,8 @@ export const LocalizationTab: React.FC = () => {
     reviewComments,
     postEditComments,
     selectFiles,
+    removeFile,
+    clearFiles,
     start,
     continueFromReviewLocalize,
     submitHumanLocalizeReview,
@@ -59,7 +61,11 @@ export const LocalizationTab: React.FC = () => {
 
   const running = status === 'running';
   const [showOriginal, setShowOriginal] = useState(false);
-  const [previewResult, setPreviewResult] = useState<LocalizationFileResult | null>(null);
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const doneResults = results.filter((r) => r.status === 'done');
+  const failedResults = results.filter((r) => r.status === 'failed');
   const [splitState, setSplitState] = useState<{ exportFileName: string; preview: SplitPreviewResult } | null>(null);
 
   const handleSplitPreview = async (exportFileName: string) => {
@@ -69,6 +75,18 @@ export const LocalizationTab: React.FC = () => {
       return;
     }
     setSplitState({ exportFileName, preview });
+  };
+
+  const handleExport = async () => {
+    setExporting(true);
+    setExportError(null);
+    try {
+      await exportTo();
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setExporting(false);
+    }
   };
 
   // Streaming viewer shows the file currently being processed.
@@ -143,13 +161,25 @@ export const LocalizationTab: React.FC = () => {
                 <span className="text-xs text-gray-400">
                   {files.length > 0 ? formatUi(ui.localization.selectedFiles, { count: files.length }) : ui.localization.multiSelectHint}
                 </span>
+                {files.length > 0 && (
+                  <button onClick={clearFiles} className="ml-auto text-xs text-gray-400 hover:text-red-400">
+                    {ui.localization.clearFiles}
+                  </button>
+                )}
               </div>
 
               {files.length > 0 && (
-                <div className="mt-3 flex flex-wrap gap-1.5">
+                <div className="mt-3 flex flex-wrap gap-1.5 max-h-48 overflow-y-auto">
                   {files.map((f) => (
-                    <span key={f} className="px-2 py-0.5 bg-gray-700 text-gray-300 text-xs rounded">
+                    <span key={f} title={f} className="inline-flex items-center gap-1.5 px-2 py-0.5 bg-gray-700 text-gray-300 text-xs rounded">
                       {f.split(/[\\/]/).pop()}
+                      <button
+                        onClick={() => removeFile(f)}
+                        aria-label={`${ui.common.remove} ${f}`}
+                        className="text-gray-500 hover:text-red-400"
+                      >
+                        ✕
+                      </button>
                     </span>
                   ))}
                 </div>
@@ -291,10 +321,11 @@ export const LocalizationTab: React.FC = () => {
           <div className="px-4 py-2 bg-gray-800 border-b border-gray-700 shrink-0 flex items-center gap-3">
             <h2 className="text-sm font-semibold text-gray-200">🌐 {ui.localization.localizationResultReview}</h2>
             <div className="flex-1" />
-            <span className="text-xs text-gray-400">{formatUi(ui.localization.resultCount, { count: results.length, language: langLabel })}</span>
+            <span className="text-xs text-gray-400">{formatUi(ui.localization.resultCount, { count: localizedDrafts.length, language: langLabel })}</span>
           </div>
           <div className="flex-1 min-h-0 overflow-hidden">
             <ReviewPanel
+              key={`${runId}:${stage}`}
               drafts={localizedDrafts}
               comments={[]}
               leftPanel="original"
@@ -339,30 +370,20 @@ export const LocalizationTab: React.FC = () => {
               ↩ {ui.localization.backToAiReview}
             </button>
           </div>
-          <div className="flex-1 flex overflow-hidden">
-            {showOriginal && (
-              <div className="w-1/3 shrink-0 border-r border-gray-700 overflow-y-auto p-4">
-                <p className="text-xs text-gray-400 mb-2 font-semibold">📄 {ui.review.sourceReadOnly}</p>
-                {originalDrafts.map((d) => (
-                  <div key={d.id} className="mb-4">
-                    <h3 className="text-sm font-medium text-gray-200 mb-2">{d.title}</h3>
-                    <XmlHighlight code={d.content} />
-                  </div>
-                ))}
-              </div>
-            )}
-            <div className="flex-1 min-w-0 overflow-hidden">
-              <ReviewPanel
-                drafts={localizedDrafts}
-                comments={reviewComments}
-                onSubmit={(editedDrafts, acceptedIds) => submitHumanLocalizeReview(editedDrafts, acceptedIds)}
-                onAiEdit={aiEditArtifact}
-                aiArtifactLabel={ui.localization.stageSteps.human_localize_review}
-                title={ui.localization.localizedResultEditable}
-                submitLabel={`${ui.localization.submitChanges} ▶`}
-                editorMode="xml"
-              />
-            </div>
+          <div className="flex-1 min-h-0 overflow-hidden">
+            <ReviewPanel
+              key={`${runId}:${stage}`}
+              drafts={localizedDrafts}
+              comments={reviewComments}
+              originalDrafts={originalDrafts}
+              showOriginal={showOriginal}
+              onSubmit={(editedDrafts, acceptedIds) => submitHumanLocalizeReview(editedDrafts, acceptedIds)}
+              onAiEdit={aiEditArtifact}
+              aiArtifactLabel={ui.localization.stageSteps.human_localize_review}
+              title={ui.localization.localizedResultEditable}
+              submitLabel={`${ui.localization.submitChanges} ▶`}
+              editorMode="xml"
+            />
           </div>
         </div>
       );
@@ -388,30 +409,20 @@ export const LocalizationTab: React.FC = () => {
               ↩ {ui.localization.backToHumanReview}
             </button>
           </div>
-          <div className="flex-1 flex overflow-hidden">
-            {showOriginal && (
-              <div className="w-1/3 shrink-0 border-r border-gray-700 overflow-y-auto p-4">
-                <p className="text-xs text-gray-400 mb-2 font-semibold">📄 {ui.review.sourceReadOnly}</p>
-                {originalDrafts.map((d) => (
-                  <div key={d.id} className="mb-4">
-                    <h3 className="text-sm font-medium text-gray-200 mb-2">{d.title}</h3>
-                    <XmlHighlight code={d.content} />
-                  </div>
-                ))}
-              </div>
-            )}
-            <div className="flex-1 min-w-0 overflow-hidden">
-              <ReviewPanel
-                drafts={localizedDrafts}
-                comments={postEditComments}
-                onSubmit={(editedDrafts, acceptedIds) => submitHumanConfirm(editedDrafts, acceptedIds)}
-                onAiEdit={aiEditArtifact}
-                aiArtifactLabel={ui.localization.stageSteps.human_confirm}
-                title={ui.localization.finalResult}
-                submitLabel={`✅ ${ui.localization.confirmExport} ▶`}
-                editorMode="xml"
-              />
-            </div>
+          <div className="flex-1 min-h-0 overflow-hidden">
+            <ReviewPanel
+              key={`${runId}:${stage}`}
+              drafts={localizedDrafts}
+              comments={postEditComments}
+              originalDrafts={originalDrafts}
+              showOriginal={showOriginal}
+              onSubmit={(editedDrafts, acceptedIds) => submitHumanConfirm(editedDrafts, acceptedIds)}
+              onAiEdit={aiEditArtifact}
+              aiArtifactLabel={ui.localization.stageSteps.human_confirm}
+              title={ui.localization.finalResult}
+              submitLabel={`✅ ${ui.localization.confirmExport} ▶`}
+              editorMode="xml"
+            />
           </div>
         </div>
       );
@@ -420,7 +431,8 @@ export const LocalizationTab: React.FC = () => {
     // ─── DONE: results + export ───
     if (status === 'done') {
       return (
-        <div className="flex-1 min-h-0 overflow-y-auto">
+        <div className="flex-1 min-h-0 flex flex-col">
+          <div className="flex-1 min-h-0 overflow-y-auto">
           <div className="max-w-4xl w-full mx-auto px-6 py-6 space-y-6">
             <section className="bg-gray-800 border border-gray-700 rounded-lg p-4">
               <h3 className="text-sm font-semibold text-gray-200 mb-1">✅ {ui.localization.translationComplete}</h3>
@@ -461,7 +473,7 @@ export const LocalizationTab: React.FC = () => {
                     </span>
                     {r.status === 'done' && (
                       <button
-                        onClick={() => setPreviewResult(r)}
+                        onClick={() => setPreviewIndex(doneResults.indexOf(r))}
                         className="px-2.5 py-1 bg-gray-700 hover:bg-gray-600 text-gray-200 text-xs rounded transition-colors shrink-0"
                       >
                         👁 {ui.localization.viewPreview}
@@ -478,20 +490,47 @@ export const LocalizationTab: React.FC = () => {
                   </div>
                 ))}
               </div>
-              <div className="mt-3 flex items-center gap-3">
-                <button
-                  onClick={exportTo}
-                  className="px-4 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-sm rounded transition-colors"
-                >
-                  📁 {ui.localization.chooseDirectoryAndExport}
-                </button>
-                {exportResult && (
-                  <span className="text-xs text-green-400">
-                    {formatUi(ui.localization.exportSuccess, { count: exportResult.count, directory: exportResult.destDir })}
-                  </span>
-                )}
-              </div>
             </section>
+          </div>
+          </div>
+          <div className="shrink-0 px-6 py-3 border-t border-gray-700 bg-gray-800 space-y-2">
+            <div className="flex items-center gap-3 flex-wrap">
+              <button
+                onClick={() => void handleExport()}
+                disabled={exporting}
+                className="px-4 py-1.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-sm rounded transition-colors"
+              >
+                📁 {exporting ? ui.localization.exporting : ui.localization.chooseDirectoryAndExport}
+              </button>
+              {exportResult && (
+                <>
+                  <span className={`text-xs break-all ${exportResult.count > 0 ? 'text-green-400' : 'text-red-400'}`}>
+                    {exportResult.count > 0
+                      ? formatUi(ui.localization.exportSuccess, { count: exportResult.count, directory: exportResult.destDir })
+                      : ui.localization.exportNothing}
+                  </span>
+                  {exportResult.count > 0 && (
+                    <button
+                      onClick={() => void window.electronAPI.app.openPath(exportResult.destDir)}
+                      className="px-2.5 py-1 bg-gray-700 hover:bg-gray-600 text-gray-200 text-xs rounded"
+                    >
+                      📂 {ui.localization.openFolder}
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+            {exportError && (
+              <p role="alert" className="text-xs text-red-400">{formatUi(ui.localization.exportFailed, { error: exportError })}</p>
+            )}
+            {exportResult && exportResult.failed.length > 0 && (
+              <div role="alert" className="text-xs text-red-400 max-h-24 overflow-y-auto">
+                <p>{formatUi(ui.localization.exportFailedFiles, { count: exportResult.failed.length })}</p>
+                {exportResult.failed.map((f) => (
+                  <p key={f.fileName}>{f.fileName}: {f.error}</p>
+                ))}
+              </div>
+            )}
           </div>
           {splitState && (
             <SplitExportModal
@@ -558,16 +597,27 @@ export const LocalizationTab: React.FC = () => {
           footer={
             <button
               onClick={reset}
-              className="w-full py-1.5 px-3 bg-blue-600 hover:bg-blue-700 text-white text-xs rounded transition-colors"
+              disabled={running}
+              className="w-full py-1.5 px-3 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs rounded transition-colors"
             >
               ↺ {ui.localization.newTranslation}
             </button>
           }
         />
-        <div className="flex-1 overflow-hidden">{renderContent()}</div>
+        <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
+          {status.startsWith('paused') && failedResults.length > 0 && (
+            <div role="alert" className="shrink-0 max-h-24 overflow-y-auto px-4 py-2 bg-amber-950/30 border-b border-amber-800/50 text-xs text-amber-300">
+              <p>⚠ {formatUi(ui.localization.partialFailure, { count: failedResults.length })}</p>
+              {failedResults.map((r) => (
+                <p key={r.sourcePath}>{r.fileName}: {r.error ?? ui.localization.unknownError}</p>
+              ))}
+            </div>
+          )}
+          <div className="flex-1 min-h-0 flex flex-col">{renderContent()}</div>
+        </div>
       </div>
-      {previewResult && (
-        <LocalizePreviewModal result={previewResult} onClose={() => setPreviewResult(null)} />
+      {previewIndex !== null && doneResults[previewIndex] && (
+        <LocalizePreviewModal results={doneResults} initialIndex={previewIndex} onClose={() => setPreviewIndex(null)} />
       )}
     </div>
   );

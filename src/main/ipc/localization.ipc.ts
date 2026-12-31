@@ -175,6 +175,7 @@ export function registerLocalizationHandlers(service: LocalizationService): void
     return {
       status: service.getStatus(),
       stage: service.getStage(),
+      runId: service.getRunId(),
       results: service.getResults(),
     };
   });
@@ -203,9 +204,7 @@ export function registerLocalizationHandlers(service: LocalizationService): void
     });
     if (dirResult.canceled || dirResult.filePaths.length === 0) return null;
     const destDir = dirResult.filePaths[0];
-    const count = await service.exportTo(destDir);
-    log.info('[Localize][IPC] localize:export done', { destDir, count });
-    return { destDir, count };
+    return service.exportTo(destDir);
   });
 
   // ── Section split export for localized results (S3-3) ──────────────────────

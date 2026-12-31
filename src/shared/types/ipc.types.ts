@@ -441,7 +441,16 @@ export interface LocalizeStreamEvent {
 export interface LocalizeStatusResult {
   status: import('./localization.types').LocalizationStatus;
   stage: import('./localization.types').LocalizationStage;
+  runId: string | null;
   results: import('./localization.types').LocalizationFileResult[];
+}
+
+export interface LocalizeExportResult {
+  destDir: string;
+  /** Number of files actually written. */
+  count: number;
+  files: string[];
+  failed: { fileName: string; error: string }[];
 }
 
 // --- Translation mapping (glossary) management ---

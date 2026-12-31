@@ -1,10 +1,12 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { XmlHighlight } from '../../doc-generator/components/xml/XmlHighlight';
 import type { LocalizationFileResult } from '../../../../shared/types/localization.types';
-import { en as ui, languageLabel } from '../../../../shared/i18n';
+import { en as ui, formatUi, languageLabel } from '../../../../shared/i18n';
 
 interface LocalizePreviewModalProps {
-  result: LocalizationFileResult;
+  /** Files that can be previewed (must not be empty). */
+  results: LocalizationFileResult[];
+  initialIndex: number;
   onClose: () => void;
 }
 
@@ -17,7 +19,9 @@ interface LocalizePreviewModalProps {
  *  - the XML validation status (with remaining errors when not well-formed),
  *  - the final content, syntax-highlighted and read-only.
  */
-export const LocalizePreviewModal: React.FC<LocalizePreviewModalProps> = ({ result, onClose }) => {
+export const LocalizePreviewModal: React.FC<LocalizePreviewModalProps> = ({ results, initialIndex, onClose }) => {
+  const [index, setIndex] = useState(initialIndex);
+  const result = results[index];
   // Esc to close
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -45,6 +49,41 @@ export const LocalizePreviewModal: React.FC<LocalizePreviewModalProps> = ({ resu
             {langLabel}
           </span>
           <div className="flex-1" />
+          {results.length > 1 && (
+            <div className="flex items-center gap-1.5 min-w-0">
+              <button
+                onClick={() => setIndex((i) => i - 1)}
+                disabled={index === 0}
+                aria-label={ui.review.previousFile}
+                title={ui.review.previousFile}
+                className="px-2 py-1 bg-gray-700 hover:bg-gray-600 disabled:opacity-40 text-gray-200 text-xs rounded"
+              >
+                ◀
+              </button>
+              <select
+                value={index}
+                onChange={(e) => setIndex(Number(e.target.value))}
+                aria-label={ui.review.selectFile}
+                className="min-w-0 max-w-56 bg-gray-900 border border-gray-600 rounded px-2 py-1 text-xs text-gray-200"
+              >
+                {results.map((r, i) => (
+                  <option key={r.sourcePath} value={i}>{`${i + 1}. ${r.exportFileName}`}</option>
+                ))}
+              </select>
+              <span className="text-xs text-gray-400 whitespace-nowrap">
+                {formatUi(ui.review.filePosition, { current: index + 1, total: results.length })}
+              </span>
+              <button
+                onClick={() => setIndex((i) => i + 1)}
+                disabled={index === results.length - 1}
+                aria-label={ui.review.nextFile}
+                title={ui.review.nextFile}
+                className="px-2 py-1 bg-gray-700 hover:bg-gray-600 disabled:opacity-40 text-gray-200 text-xs rounded"
+              >
+                ▶
+              </button>
+            </div>
+          )}
           <button
             onClick={onClose}
             className="px-2.5 py-1 bg-gray-700 hover:bg-gray-600 text-gray-300 text-xs rounded transition-colors"
@@ -93,7 +132,7 @@ export const LocalizePreviewModal: React.FC<LocalizePreviewModalProps> = ({ resu
         )}
 
         {/* Content */}
-        <div className="flex-1 min-h-0 overflow-auto p-4 bg-gray-950/40">
+        <div key={result.sourcePath} className="flex-1 min-h-0 overflow-auto p-4 bg-gray-950/40">
           <XmlHighlight code={result.content} />
         </div>
       </div>

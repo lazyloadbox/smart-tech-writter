@@ -663,6 +663,7 @@ export const DocGeneratorTab: React.FC = () => {
           </div>
           <div className="flex-1 min-h-0 overflow-hidden">
             <ReviewPanel
+              key={state.projectId}
               drafts={state.drafts}
               comments={state.aiReviewComments}
               onSubmit={submitHumanReview}
@@ -690,6 +691,7 @@ export const DocGeneratorTab: React.FC = () => {
           </div>
           <div className="flex-1 min-h-0 overflow-hidden">
             <ReviewPanel
+              key={state.projectId}
               drafts={state.ditaDocuments}
               comments={[]}
               onSubmit={(editedDitaDocuments) => reviewContinue('review_dita', { editedDitaDocuments })}
@@ -728,6 +730,7 @@ export const DocGeneratorTab: React.FC = () => {
           </div>
           <div className="flex-1 min-h-0 overflow-hidden">
             <ReviewPanel
+              key={state.projectId}
               drafts={state.ditaDocuments}
               comments={state.ditaReviewComments}
               onSubmit={(editedDrafts, accepted) =>

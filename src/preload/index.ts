@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import { IPC_CHANNELS } from '../shared/types/ipc.types';
 import type {
   WorkflowStartPayload,
@@ -53,6 +53,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   file: {
     selectFiles: () => ipcRenderer.invoke(IPC_CHANNELS.FILE_SELECT),
+    getPathForFile: (file: File) => webUtils.getPathForFile(file),
     readFile: (filePath: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.FILE_READ, { filePath }),
     showInFolder: (filePath: string) =>

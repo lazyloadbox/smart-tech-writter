@@ -31,6 +31,7 @@ export const OutputPanel: React.FC<OutputPanelProps> = ({ documents, projectId, 
   const [bundleExporting, setBundleExporting] = useState(false);
   const [bundleResult, setBundleResult] = useState<ExportBundleResult | null>(null);
   const [bundleError, setBundleError] = useState<string | null>(null);
+  const [exportAllDir, setExportAllDir] = useState<string | null>(null);
   const [zipDownloading, setZipDownloading] = useState(false);
   const [zipResult, setZipResult] = useState<DownloadZipResult | null>(null);
 
@@ -84,9 +85,12 @@ export const OutputPanel: React.FC<OutputPanelProps> = ({ documents, projectId, 
   };
 
   const handleExportAll = async () => {
-    const destDir = await window.electronAPI.file.exportAll(projectId);
-    if (destDir) {
-      console.info('All files exported to:', destDir);
+    setBundleError(null);
+    try {
+      const destDir = await window.electronAPI.file.exportAll(projectId);
+      if (destDir) setExportAllDir(destDir);
+    } catch (err) {
+      setBundleError(String(err));
     }
   };
 
@@ -130,7 +134,7 @@ export const OutputPanel: React.FC<OutputPanelProps> = ({ documents, projectId, 
   };
 
   return (
-    <div className="p-6 space-y-4 overflow-y-auto">
+    <div className="h-full p-6 space-y-4 overflow-y-auto">
       <div className="flex items-center gap-2">
         <span className="text-2xl">✅</span>
         <h2 className="text-lg font-semibold text-green-400">{ui.docGenerator.generationComplete}</h2>
@@ -225,6 +229,20 @@ export const OutputPanel: React.FC<OutputPanelProps> = ({ documents, projectId, 
 
       {bundleError && (
         <p className="text-xs text-red-400">⚠ {bundleError}</p>
+      )}
+
+      {exportAllDir && (
+        <div className="p-3 bg-green-950/30 border border-green-800/50 rounded space-y-1">
+          <p className="text-[11px] text-green-300 break-all">
+            {formatUi(ui.docGenerator.exportAllDone, { directory: exportAllDir })}
+          </p>
+          <button
+            onClick={() => void window.electronAPI.app.openPath(exportAllDir)}
+            className="mt-1 px-2 py-1 bg-gray-700 hover:bg-gray-600 text-gray-200 text-[11px] rounded"
+          >
+            📂 {ui.docGenerator.splitOpenFolder}
+          </button>
+        </div>
       )}
 
       {zipResult && (

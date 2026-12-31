@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useLocalizationStore } from '../../../stores/localization.store';
 import { localizationApi } from '../../../api/localization.api';
 import type { LocalizeLanguage, DocumentDraft, ReviewComment } from '../../../../shared/types/document.types';
@@ -44,9 +44,7 @@ export function useLocalization() {
 
   const refreshStatus = async () => {
     const result = await localizationApi.getStatus();
-    useLocalizationStore.getState().setStatus(result.status);
-    useLocalizationStore.getState().setStage(result.stage);
-    useLocalizationStore.getState().setResults(result.results);
+    useLocalizationStore.setState(result);
   };
 
   useEffect(() => {
@@ -94,13 +92,21 @@ export function useLocalization() {
   const selectFiles = async () => {
     const paths = await localizationApi.selectFiles();
     if (paths.length > 0) {
-      useLocalizationStore.getState().setFiles(paths);
+      const { files } = useLocalizationStore.getState();
+      useLocalizationStore.getState().setFiles([...new Set([...files, ...paths])]);
       useLocalizationStore.getState().setStatus('idle');
       useLocalizationStore.getState().setStage('localize');
       useLocalizationStore.getState().setResults([]);
       useLocalizationStore.getState().setExportResult(null);
     }
   };
+
+  const removeFile = (filePath: string) => {
+    const { files, setFiles } = useLocalizationStore.getState();
+    setFiles(files.filter((file) => file !== filePath));
+  };
+
+  const clearFiles = () => useLocalizationStore.getState().setFiles([]);
 
   const start = async () => {
     const { files, targetLanguage } = useLocalizationStore.getState();
@@ -133,6 +139,7 @@ export function useLocalization() {
 
   const submitHumanConfirm = async (editedDrafts: DocumentDraft[], acceptedIds: string[]) => {
     await localizationApi.submitHumanConfirm(editedDrafts, acceptedIds);
+    useLocalizationStore.getState().setExportResult(null);
     await refreshStatus();
   };
 
@@ -149,6 +156,7 @@ export function useLocalization() {
     const result = await localizationApi.exportTo();
     if (result) {
       useLocalizationStore.getState().setExportResult(result);
+      await refreshStatus();
     }
   };
 
@@ -161,10 +169,11 @@ export function useLocalization() {
   };
 
   // Derived data for the review stages.
-  const localizedDrafts = toDrafts(store.results);
-  const originalDrafts = toOriginalDrafts(store.results);
-  const reviewComments = toComments(store.results, 'reviewComments');
-  const postEditComments = toComments(store.results, 'postEditComments');
+  const { results } = store;
+  const localizedDrafts = useMemo(() => toDrafts(results), [results]);
+  const originalDrafts = useMemo(() => toOriginalDrafts(results), [results]);
+  const reviewComments = useMemo(() => toComments(results, 'reviewComments'), [results]);
+  const postEditComments = useMemo(() => toComments(results, 'postEditComments'), [results]);
 
   return {
     ...store,
@@ -173,6 +182,8 @@ export function useLocalization() {
     reviewComments,
     postEditComments,
     selectFiles,
+    removeFile,
+    clearFiles,
     start,
     continueFromReviewLocalize,
     submitHumanLocalizeReview,

@@ -18,6 +18,7 @@ import type {
   LocalizeProgressEvent,
   LocalizeStreamEvent,
   LocalizeStatusResult,
+  LocalizeExportResult,
   LocalizeContinuePayload,
   LocalizeHumanLocalizeSubmitPayload,
   LocalizeHumanConfirmSubmitPayload,
@@ -86,6 +87,7 @@ export interface ElectronAPI {
   };
   file: {
     selectFiles(): Promise<string[]>;
+    getPathForFile(file: File): string;
     readFile(filePath: string): Promise<string>;
     showInFolder(filePath: string): Promise<void>;
     downloadZip(projectId: string): Promise<import('../shared/types/ipc.types').DownloadZipResult | null>;
@@ -127,7 +129,7 @@ export interface ElectronAPI {
     selectFiles(): Promise<string[]>;
     start(payload: LocalizeStartPayload): Promise<void>;
     getStatus(): Promise<LocalizeStatusResult>;
-    exportTo(): Promise<{ destDir: string; count: number } | null>;
+    exportTo(): Promise<LocalizeExportResult | null>;
     continue(payload: LocalizeContinuePayload): Promise<void>;
     submitHumanLocalizeReview(payload: LocalizeHumanLocalizeSubmitPayload): Promise<void>;
     submitHumanConfirm(payload: LocalizeHumanConfirmSubmitPayload): Promise<void>;

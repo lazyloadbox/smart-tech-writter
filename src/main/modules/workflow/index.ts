@@ -213,32 +213,7 @@ export class WorkflowEngine {
     const emitter = this.makeEmitter(projectId);
     emitter.setStatus('RUNNING');
     emitter.emitProgress(targetStage, `↩ Returned to stage: ${targetStage}`);
-    const config = {
-      configurable: {
-        thread_id: projectId,
-        checkpoint_id: target.checkpoint_id,
-        provider: this.provider,
-        ragService: this.ragService,
-        emitter,
-        promptOverrides: loadPromptOverrides(),
-        glossary: this.glossaryService,
-      },
-    };
-    this.running.add(projectId);
-    try {
-      await this.graph.invoke(null, config);
-      await this.hydrate(projectId);
-    } catch (err) {
-      log.error('[WF][Engine] goBackToStage replay failed:', err);
-      const s = this.stateCache.get(projectId);
-      if (s) {
-        const errState = { ...s, status: 'FAILED' as WorkflowStatus, error: String(err) };
-        this.stateCache.set(projectId, errState);
-        this.persistMirror(errState);
-      }
-    } finally {
-      this.running.delete(projectId);
-    }
+    await this.runInvoke(projectId, null, { continue: true, checkpointId: target.checkpoint_id });
   }
 
   getState(projectId: string): DocGenState | null {
@@ -436,7 +411,7 @@ export class WorkflowEngine {
     }
   }
 
-  private async runInvoke(projectId: string, input: unknown, opts: { start?: boolean; resume?: unknown; continue?: boolean }): Promise<void> {
+  private async runInvoke(projectId: string, input: unknown, opts: { start?: boolean; resume?: unknown; continue?: boolean; checkpointId?: string }): Promise<void> {
     if (this.running.has(projectId)) {
       log.warn('[WF][Engine] runInvoke skipped: already running', { projectId });
       return;
@@ -448,6 +423,7 @@ export class WorkflowEngine {
     const config = {
       configurable: {
         thread_id: projectId,
+        ...(opts.checkpointId ? { checkpoint_id: opts.checkpointId } : {}),
         provider: this.provider,
         ragService: this.ragService,
         emitter,
@@ -472,7 +448,11 @@ export class WorkflowEngine {
       }
       // An aborted request must never advance or overwrite the paused state,
       // even if a compatible OpenAI endpoint resolves its stream late.
-      if (!ac.signal.aborted) await this.hydrate(projectId);
+      if (!ac.signal.aborted) {
+        await this.hydrate(projectId);
+        const hydrated = this.stateCache.get(projectId);
+        if (hydrated) emitter.emitStateChanged(hydrated.currentStage, hydrated.status);
+      }
     } catch (err) {
       if (ac.signal.aborted || (err as Error)?.name === 'AbortError') {
         log.info('[WF][Engine] Invoke aborted', { projectId });

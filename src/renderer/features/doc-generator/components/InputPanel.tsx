@@ -62,8 +62,7 @@ export const InputPanel: React.FC<InputPanelProps> = ({
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     setIsDragOver(false);
-    // In Electron, file.path contains the full native path
-    const paths = Array.from(e.dataTransfer.files).map((f) => (f as File & { path: string }).path).filter(Boolean);
+    const paths = Array.from(e.dataTransfer.files).map((f) => window.electronAPI.file.getPathForFile(f)).filter(Boolean);
     const newFiles: UploadedFile[] = paths.map((p) => ({
       id: crypto.randomUUID(),
       name: p.split(/[/\\]/).pop() ?? p,
@@ -78,7 +77,8 @@ export const InputPanel: React.FC<InputPanelProps> = ({
   const readyFiles = files.filter((f) => f.parseStatus === 'done' || f.parseStatus === 'pending');
 
   return (
-    <div className="p-6 space-y-4">
+    <div className="h-full flex flex-col">
+    <div className="flex-1 min-h-0 overflow-y-auto p-6 space-y-4">
       <h2 className="text-lg font-semibold text-gray-100">{ui.docGenerator.stageZero}</h2>
 
       {/* Drop zone */}
@@ -184,8 +184,10 @@ export const InputPanel: React.FC<InputPanelProps> = ({
         )}
       </div>
 
+    </div>
+
       {/* Action */}
-      <div className="flex gap-3 pt-2">
+      <div className="shrink-0 flex flex-wrap gap-3 px-6 py-3 border-t border-gray-700 bg-gray-800">
         <button
           onClick={handleSelectFiles}
           className="px-4 py-2 bg-gray-700 hover:bg-gray-600 text-sm rounded text-gray-200 transition-colors"

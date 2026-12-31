@@ -65,7 +65,8 @@ export function normalizeComments(parsed: unknown, draftsToReview: DocumentDraft
         ?? '';
     }
     return {
-      id: c.id || uuidv4(),
+      // AI-supplied ids repeat across chunks, which would link unrelated comments.
+      id: uuidv4(),
       draftId,
       type: VALID_TYPES.has(c.type as ReviewComment['type']) ? (c.type as ReviewComment['type']) : 'suggestion',
       section: c.section,

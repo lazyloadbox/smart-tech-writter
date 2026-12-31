@@ -75,6 +75,12 @@ export class WorkflowEmitterImpl implements WorkflowEmitter {
     });
   }
 
+  /** Tell the renderer to re-read the state after it was hydrated (no log entry). */
+  emitStateChanged(stage: StageName, status: WorkflowStatus): void {
+    if (!this.active) return;
+    this.broadcast(IPC_CHANNELS.WORKFLOW_PROGRESS, { projectId: this.projectId, stage, status, message: '' });
+  }
+
   emitStream(stage: StageName, chunk: AIStreamChunk): void {
     if (!this.active) return;
     this.broadcast(IPC_CHANNELS.WORKFLOW_STREAM, {

@@ -12,8 +12,9 @@ export const App: React.FC = () => {
   return (
     <AppLayout activeTab={activeTab} onTabChange={setActiveTab}>
       {activeTab === 'overview' && <OverviewTab onNavigate={setActiveTab} />}
-      {activeTab === 'doc-generator' && <DocGeneratorTab />}
-      {activeTab === 'localization' && <LocalizationTab />}
+      {/* Workflow tabs stay mounted so progress events and unsaved review edits survive tab switches. */}
+      <div className={activeTab === 'doc-generator' ? 'h-full' : 'hidden'}><DocGeneratorTab /></div>
+      <div className={activeTab === 'localization' ? 'h-full' : 'hidden'}><LocalizationTab /></div>
       {activeTab === 'settings' && <SettingsTab />}
     </AppLayout>
   );

@@ -11,8 +11,9 @@ import {
   buildAiEditArtifactUserPrompt,
   stripAiArtifactEnvelope,
 } from '../prompts';
-import type { AiArtifactFormat } from '../../../shared/types/ipc.types';
+import type { AiArtifactFormat, LocalizeExportResult } from '../../../shared/types/ipc.types';
 import { validateAndRepairDitaXml } from '../document-builder/dita.builder';
+import { buildExportFileNames } from './export-names';
 import { assembleDocumentChunks, planDocumentChunks } from './chunked-translation';
 import type { GlossaryService } from '../glossary/glossary.service';
 import type { GlossaryHit } from '../../../shared/types/glossary.types';
@@ -38,13 +39,6 @@ export interface LocalizationEmitter {
     message?: string;
   }) => void;
   onStream: (event: { fileName: string; chunk: AIStreamChunk }) => void;
-}
-
-/** Compute the export file name: `<basename>.<lang>.dita`. */
-function getExportFileName(fileName: string, lang: LocalizeLanguage): string {
-  const ext = path.extname(fileName);
-  const base = path.basename(fileName, ext);
-  return `${base}.${lang}${ext}`;
 }
 
 /**
@@ -213,6 +207,17 @@ export class LocalizationService {
       log.warn('[Localize] loadRun: run not found', { runId });
       return null;
     }
+    if (this.running) {
+      if (this.runId !== runId) {
+        throw new Error('Another localization run is still in progress. Wait for it to finish first.');
+      }
+      // The persisted copy lags behind the live run, so return the live state.
+      return { ...run, status: this.status, stage: this.stage, results: this.results };
+    }
+    const exportNames = buildExportFileNames(run.results.map((r) => r.sourcePath), run.targetLanguage);
+    run.results.forEach((r, i) => {
+      r.exportFileName = exportNames[i];
+    });
     this.runId = runId;
     this.status = run.status;
     this.stage = run.stage;
@@ -256,6 +261,7 @@ export class LocalizationService {
     this.runId = uuidv4();
     this.results = [];
     const total = filePaths.length;
+    const exportNames = buildExportFileNames(filePaths, targetLanguage);
     const promptOverrides = loadPromptOverrides();
 
     try {
@@ -299,10 +305,10 @@ export class LocalizationService {
           this.results.push({
             sourcePath: filePath,
             fileName,
-            exportFileName: getExportFileName(fileName, targetLanguage),
+            exportFileName: exportNames[i],
             targetLanguage,
             originalContent,
-            aiContent: translated,
+            aiContent: v.content,
             content: v.content,
             status: 'done',
             validated: v.valid,
@@ -318,7 +324,7 @@ export class LocalizationService {
           this.results.push({
             sourcePath: filePath,
             fileName,
-            exportFileName: getExportFileName(fileName, targetLanguage),
+            exportFileName: exportNames[i],
             targetLanguage,
             originalContent: '',
             aiContent: '',
@@ -333,7 +339,8 @@ export class LocalizationService {
         }
       }
 
-      if (this.results.some((r) => r.status === 'failed')) {
+      // One bad file must not block the rest of the batch.
+      if (this.results.every((r) => r.status === 'failed')) {
         this.status = 'failed';
       } else {
         this.stage = 'review_localize';
@@ -482,6 +489,9 @@ export class LocalizationService {
     }
     this.applyEdits(editedDrafts);
     this.markAcceptedComments(acceptedCommentIds, 'postEditComments');
+    for (const r of this.results) {
+      if (r.status === 'done') this.revalidate(r);
+    }
     this.stage = 'export';
     this.status = 'done';
     this.persist();
@@ -513,25 +523,24 @@ export class LocalizationService {
 
   /**
    * Go back to an earlier stage and reset the state that comes after it.
-   * Supported targets: localize (re-translate), localize_ai_review (re-review),
-   * post_edit_review (re-review after edits).
+   * An AI step and the human pause that feeds it are the same target: going back
+   * to `localize_ai_review` reopens `review_localize`, and `post_edit_review`
+   * reopens `human_localize_review`.
    */
   async goBackToStage(stage: LocalizationStage): Promise<void> {
     if (this.running) {
       log.warn('[Localize] goBackToStage ignored — already running');
       return;
     }
-    if (
-      stage !== 'localize' &&
-      stage !== 'localize_ai_review' &&
-      stage !== 'post_edit_review'
-    ) {
+    if (stage === 'export') {
       log.warn('[Localize] goBackToStage ignored — invalid target', { stage });
       return;
     }
+    if (stage === 'localize_ai_review') stage = 'review_localize';
+    if (stage === 'post_edit_review') stage = 'human_localize_review';
     for (const r of this.results) {
-      if (r.status !== 'done') continue;
-      if (stage === 'post_edit_review') {
+      if (r.status !== 'done' || stage === 'human_confirm') continue;
+      if (stage === 'human_localize_review') {
         // Restore the content as it was after human_localize_review edits.
         r.content = r.humanLocalizeContent ?? r.aiContent;
         r.postEditComments = [];
@@ -543,13 +552,7 @@ export class LocalizationService {
       }
     }
     this.stage = stage;
-    if (stage === 'localize') {
-      this.status = 'idle';
-    } else if (stage === 'localize_ai_review') {
-      this.status = 'paused:review_localize';
-    } else {
-      this.status = 'paused:human_localize_review';
-    }
+    this.status = stage === 'localize' ? 'idle' : `paused:${stage}`;
     this.persist();
     log.info('[Localize] goBackToStage', { stage, status: this.status });
   }
@@ -560,24 +563,41 @@ export class LocalizationService {
    * Each file is re-validated and auto-repaired right before writing, so the
    * exported XML is always as well-formed as possible (human edits during the
    * review stages may have broken the XML).
-   * Returns the number of files written.
+   * A file that cannot be written is reported and does not stop the others.
    */
-  async exportTo(dir: string): Promise<number> {
-    let count = 0;
+  async exportTo(dir: string): Promise<LocalizeExportResult> {
+    const files: string[] = [];
+    const failed: LocalizeExportResult['failed'] = [];
+    const sources = new Set(this.results.map((r) => path.resolve(r.sourcePath).toLowerCase()));
     for (const result of this.results) {
-      if (result.status !== 'done' || !result.content) continue;
-      const v = validateAndRepairDitaXml(result.content);
-      result.content = v.content;
-      result.validated = v.valid;
-      result.repaired = v.repaired;
-      result.validationErrors = v.errors;
-      const destPath = path.join(dir, result.exportFileName);
-      fs.writeFileSync(destPath, result.content, 'utf-8');
-      count++;
+      if (result.status !== 'done') continue;
+      try {
+        if (!result.content.trim()) throw new Error('The localized content is empty.');
+        this.revalidate(result);
+        const destPath = path.join(dir, result.exportFileName);
+        if (sources.has(path.resolve(destPath).toLowerCase())) {
+          throw new Error('This would overwrite a source file. Choose another folder.');
+        }
+        fs.writeFileSync(destPath, result.content, 'utf-8');
+        files.push(result.exportFileName);
+      } catch (err) {
+        const error = err instanceof Error ? err.message : String(err);
+        log.error('[Localize] export failed', { fileName: result.exportFileName, error });
+        failed.push({ fileName: result.exportFileName, error });
+      }
     }
     this.persist();
-    log.info('[Localize] exportTo done', { dir, count });
-    return count;
+    log.info('[Localize] exportTo done', { dir, count: files.length, failed: failed.length });
+    return { destDir: dir, count: files.length, files, failed };
+  }
+
+  /** Re-validate (and auto-repair) a result whose content may have been edited. */
+  private revalidate(result: LocalizationFileResult): void {
+    const v = validateAndRepairDitaXml(result.content);
+    result.content = v.content;
+    result.validated = v.valid;
+    result.repaired = v.repaired;
+    result.validationErrors = v.errors;
   }
 
   // ── P2a: glossary-aware, chunked translation ──────────────────────────────
@@ -702,7 +722,8 @@ export class LocalizationService {
     }
   }
 
-  /** Apply human-edited drafts (id = sourcePath) back onto the results. */  private applyEdits(editedDrafts: DocumentDraft[]): void {
+  /** Apply human-edited drafts (id = sourcePath) back onto the results. */
+  private applyEdits(editedDrafts: DocumentDraft[]): void {
     for (const draft of editedDrafts) {
       const result = this.results.find((r) => r.sourcePath === draft.id);
       if (result && result.status === 'done') {
@@ -713,11 +734,10 @@ export class LocalizationService {
 
   /** Mark the accepted review comments so the UI can show which were applied. */
   private markAcceptedComments(acceptedIds: string[], key: 'reviewComments' | 'postEditComments'): void {
-    if (!acceptedIds || acceptedIds.length === 0) return;
-    const accepted = new Set(acceptedIds);
+    const accepted = new Set(acceptedIds ?? []);
     for (const r of this.results) {
       for (const c of r[key]) {
-        if (accepted.has(c.id)) c.accepted = true;
+        c.accepted = accepted.has(c.id);
       }
     }
   }
